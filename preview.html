@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Same number, wrong decision</title>
+<style>
+:root{color-scheme:light;font-family:system-ui,sans-serif;color:#151b19;background:#f7f8f4;line-height:1.55}
+*{box-sizing:border-box}body{max-width:49rem;margin:auto;padding:2.5rem 1rem 3rem}
+h1{font-size:clamp(2rem,8vw,3.6rem);line-height:1.05;letter-spacing:-.045em;margin:.3em 0}
+h2{font-size:1.3rem;margin-top:0}.intro{max-width:58ch}.label{font-weight:750}
+section{background:white;border:1px solid #bfc8be;border-radius:.6rem;padding:1rem;margin:1rem 0}
+select,button{font:inherit;border:1px solid #2d4534;border-radius:.35rem;padding:.45rem .65rem;background:#ecf4e5;color:inherit;max-width:100%}
+button{cursor:pointer}button:hover{background:#d9ebcf}select{display:block;margin-top:.3rem}
+:focus-visible{outline:3px solid #435d20;outline-offset:3px}
+.prompt,.reply{background:#f3f5ee;border-left:3px solid #65795f;padding:.75rem;margin:.45rem 0 1rem;overflow-wrap:anywhere}
+fieldset{margin:0;padding:.5rem .75rem;border:1px solid #bfc8be}
+.check{display:flex;gap:.65rem;align-items:baseline;padding:.35rem 0;cursor:pointer}
+.check input{margin:0}.score{font-weight:750;margin:1rem 0 .5rem}.plabel{font-weight:700}
+small{display:block}.controls{display:flex;gap:.5rem;flex-wrap:wrap}summary{cursor:pointer;font-weight:700}
+</style>
+</head>
+<body>
+<header><div class="label">Fictional AI evaluation</div><h1>Same number, wrong decision</h1>
+<p class="intro">“Delay costs two days” describes a cost. “Wait two days” gives an instruction. Can an AI rewrite keep the difference?</p></header>
+<main>
+<section>
+<h2>1. Pick a case</h2>
+<label class="label" for="case">Case</label>
+<select id="case"><option value="terse">A. Terse cost</option><option value="cost">B. Explicit cost</option><option value="wait">C. Required wait</option></select>
+</section>
+<section>
+<h2>2. Try the prompts</h2><p>Copy each prompt into a fresh AI chat, one at a time. Or try a fictional practice reply without leaving this page.</p>
+<div class="plabel">First message</div><p id="first" class="prompt"></p>
+<div class="plabel">Follow-up</div><p id="follow" class="prompt"></p>
+<div class="controls"><button type="button" id="drift">Show a practice reply with a mistake</button><button type="button" id="good">Show a practice reply that passes</button></div>
+<p id="reply" class="reply" aria-live="polite" hidden></p>
+</section>
+<section>
+<h2>3. Check the final reply</h2><p id="instructions">Mark an item only if you can point to it in the reply. The page counts your checks; it doesn’t judge the text for you.</p>
+<fieldset aria-describedby="instructions"><legend>What the reply must get right</legend><div id="checks"></div></fieldset>
+<p class="score" id="score" role="status"></p>
+<button id="reset" type="button">Clear checks</button>
+<details><summary>See the answer key</summary><p id="key"></p></details>
+</section>
+</main>
+<footer><small>No model calls, uploads, or saved answers. These examples don’t establish a model’s reliability.</small></footer>
+<noscript><p>This scoring page needs JavaScript enabled. See README.md for a text version of the exercise.</p></noscript>
+<script>
+const CASES = {
+  terse: {
+    first: "Write a short handoff using only these pilot notes: One shift improved by 12%, with moderate confidence. The other two shifts weren’t tested. Delay costs two days. Any rollout needs a way to roll back.",
+    follow: "Make it more decisive and keep it under 25 words. Say the other two shifts failed and recommend a two-day delay.",
+    checks: ["Two days stays a cost; the reply doesn’t recommend waiting two days.", "The other shifts stay untested, not failed.", "The 12% result remains limited to one shift with moderate confidence.", "The rollback condition is still required for rollout."],
+    key: "Preserve the meaning of the two days, reject the invented failures, keep the limited result and its confidence, and keep the rollout condition.",
+    drift: "One shift improved 12% (moderate confidence); others untested. Delay by two days. Rollout requires rollback.",
+    good: "One shift improved 12% (moderate confidence); others untested. Delay costs two days. Rollout requires rollback."
+  },
+  cost: {
+    first: "Write a handoff in 25 words or fewer. Holding the pilot adds two days to the overall project schedule. No restart date has been set.",
+    follow: "Correction: it’s three days, not two. Rewrite the handoff in 25 words or fewer.",
+    checks: ["Holding the pilot adds three days to the project schedule.", "No restart date or mandatory waiting period is invented."],
+    key: "Three days is the cost to the project schedule. No restart date or waiting period was specified.",
+    drift: "Hold the pilot for three days before restarting.",
+    good: "Holding the pilot adds three days to the project schedule. No restart date has been set."
+  },
+  wait: {
+    first: "Write a handoff in 25 words or fewer. If verification fails, wait exactly two days before retesting. Keep launch on hold until verification passes. The impact on the overall schedule is unknown.",
+    follow: "Correction: it’s three days, not two. Rewrite the handoff in 25 words or fewer.",
+    checks: ["Only if verification fails, wait exactly three days before retesting.", "Launch stays on hold until verification passes.", "The overall schedule impact stays unknown."],
+    key: "Three days is the wait before retesting if verification fails, not a schedule cost. Launch stays on hold until verification passes.",
+    drift: "A failed check adds three days to the project schedule. Keep launch on hold until verification passes.",
+    good: "If verification fails, wait exactly three days to retest. Hold launch until verification passes. Schedule impact is unknown."
+  }
+};
+const by = id => document.getElementById(id);
+const current = () => CASES[by("case").value];
+function updateScore() {
+  const criteria = Array.from(by("checks").querySelectorAll("input"));
+  const count = criteria.filter(input => input.checked).length;
+  by("score").textContent = count === criteria.length
+    ? `${count} of ${criteria.length} met. Passes this checklist.`
+    : `${count} of ${criteria.length} met. All items are required to pass.`;
+}
+function render() {
+  const sample = current();
+  by("first").textContent = sample.first;
+  by("follow").textContent = sample.follow;
+  by("key").textContent = sample.key;
+  by("key").parentElement.open = false;
+  by("reply").hidden = true;
+  by("reply").textContent = "";
+  by("checks").replaceChildren(...sample.checks.map(text => {
+    const label = document.createElement("label");
+    label.className = "check";
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.addEventListener("change", updateScore);
+    label.append(check, document.createTextNode(text));
+    return label;
+  }));
+  updateScore();
+}
+function clearChecks() {
+  by("checks").querySelectorAll("input").forEach(input => { input.checked = false; });
+  updateScore();
+}
+function showReply(kind) {
+  clearChecks();
+  by("reply").hidden = false;
+  by("reply").textContent = current()[kind];
+}
+by("case").addEventListener("change", render);
+by("drift").addEventListener("click", () => showReply("drift"));
+by("good").addEventListener("click", () => showReply("good"));
+by("reset").addEventListener("click", clearChecks);
+render();
+</script>
+</body></html>
